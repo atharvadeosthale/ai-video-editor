@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useEffect } from 'react'
 import {
   Sparkles,
   Star,
@@ -9,11 +9,15 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  Film
+  Film,
+  Loader2,
+  Check,
+  X
 } from 'lucide-react'
 import type { Highlight } from '@shared/types'
 import { useHighlightsStore } from '@renderer/stores/highlightsStore'
 import { useVideoStore } from '@renderer/stores/video.store'
+import { ipc } from '@renderer/lib/ipc'
 
 function formatTimestamp(seconds: number): string {
   const hrs = Math.floor(seconds / 3600)
@@ -168,13 +172,135 @@ interface ExportHighlightsButtonProps {
   totalDuration: number
 }
 
+type ExportStatus = 'idle' | 'processing' | 'complete' | 'error'
+
 function ExportHighlightsButton({ highlights, totalDuration }: ExportHighlightsButtonProps) {
   const [isHovered, setIsHovered] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState<ExportStatus>('idle')
+  const [exportProgress, setExportProgress] = useState(0)
+  const [exportMessage, setExportMessage] = useState('')
+
+  const { filePath, fileName } = useVideoStore()
+
+  // Listen for export progress
+  useEffect(() => {
+    if (!isExporting) return
+
+    const removeListener = ipc.export.onProgress((data) => {
+      setExportProgress(data.progress)
+      setExportMessage(data.message)
+      if (data.status === 'complete') {
+        setExportStatus('complete')
+        setTimeout(() => {
+          setIsExporting(false)
+          setExportStatus('idle')
+          setExportProgress(0)
+        }, 2000)
+      } else if (data.status === 'error') {
+        setExportStatus('error')
+        setTimeout(() => {
+          setIsExporting(false)
+          setExportStatus('idle')
+          setExportProgress(0)
+        }, 3000)
+      }
+    })
+
+    return () => removeListener()
+  }, [isExporting])
+
+  const handleExport = useCallback(async () => {
+    if (!filePath || highlights.length === 0) return
+
+    // Open save dialog
+    const defaultName = fileName
+      ? `${fileName.replace(/\.[^/.]+$/, '')}_highlights.mp4`
+      : 'highlights.mp4'
+
+    const outputPath = await ipc.export.saveDialog({
+      defaultName,
+      filters: [{ name: 'MP4 Video', extensions: ['mp4'] }]
+    })
+
+    if (!outputPath) return
+
+    setIsExporting(true)
+    setExportStatus('processing')
+    setExportProgress(0)
+    setExportMessage('Preparing export...')
+
+    try {
+      await ipc.export.highlights({
+        inputPath: filePath,
+        outputPath,
+        highlights,
+        videoFormat: 'mp4',
+        quality: 'high'
+      })
+    } catch (error) {
+      console.error('Export failed:', error)
+      setExportStatus('error')
+      setExportMessage(error instanceof Error ? error.message : 'Export failed')
+      setTimeout(() => {
+        setIsExporting(false)
+        setExportStatus('idle')
+      }, 3000)
+    }
+  }, [filePath, fileName, highlights])
 
   if (highlights.length === 0) return null
 
+  // Show progress/status overlay
+  if (isExporting) {
+    return (
+      <div className="w-full rounded-xl bg-[--color-surface-elevated] border border-[--color-border] overflow-hidden">
+        <div className="px-4 py-3">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              {exportStatus === 'processing' && (
+                <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
+              )}
+              {exportStatus === 'complete' && (
+                <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                  <Check className="w-3 h-3 text-emerald-400" />
+                </div>
+              )}
+              {exportStatus === 'error' && (
+                <div className="w-5 h-5 rounded-full bg-red-500/20 flex items-center justify-center">
+                  <X className="w-3 h-3 text-red-400" />
+                </div>
+              )}
+              <span className="text-sm font-medium text-[--color-text-primary]">
+                {exportStatus === 'complete' ? 'Export Complete!' :
+                 exportStatus === 'error' ? 'Export Failed' : 'Exporting Highlights...'}
+              </span>
+            </div>
+            {exportStatus === 'processing' && (
+              <span className="text-xs text-amber-400 font-mono">{Math.round(exportProgress)}%</span>
+            )}
+          </div>
+
+          {exportStatus === 'processing' && (
+            <>
+              <div className="h-1.5 bg-[--color-surface] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all duration-300"
+                  style={{ width: `${exportProgress}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-[--color-text-muted] mt-1.5">{exportMessage}</p>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <button
+      onClick={handleExport}
+      disabled={!filePath}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       className="
@@ -185,6 +311,7 @@ function ExportHighlightsButton({ highlights, totalDuration }: ExportHighlightsB
         hover:from-amber-500/15 hover:via-amber-500/20 hover:to-orange-500/15
         hover:border-amber-400/50
         transition-all duration-300
+        disabled:opacity-50 disabled:cursor-not-allowed
         group
       "
     >

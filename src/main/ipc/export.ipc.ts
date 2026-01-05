@@ -1,6 +1,6 @@
 import { ipcMain, dialog, BrowserWindow } from 'electron'
 import * as path from 'path'
-import { IPC_CHANNELS, ExportOptions, CutDecision, VideoProject } from '@shared/types'
+import { IPC_CHANNELS, ExportOptions, CutDecision, VideoProject, ExportHighlightsOptions, Highlight } from '@shared/types'
 import { exportService } from '../services/export.service'
 import { ffmpegService } from '../services/ffmpeg.service'
 
@@ -139,6 +139,61 @@ export function registerExportHandlers(): void {
         return { success: true }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'EDL export failed'
+        exportService.sendProgress(0, errorMessage, 'error')
+        return { success: false, error: errorMessage }
+      }
+    }
+  )
+
+  // Export highlights only (keeping only highlight segments)
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_HIGHLIGHTS,
+    async (
+      _event,
+      options: ExportHighlightsOptions
+    ): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const { inputPath, outputPath, highlights, videoFormat, quality } = options
+
+        // Send initial progress
+        exportService.sendProgress(0, 'Preparing highlights export...', 'processing')
+
+        // Validate input
+        if (!inputPath) {
+          throw new Error('No input video specified')
+        }
+
+        if (!outputPath) {
+          throw new Error('No output path specified')
+        }
+
+        if (!highlights || highlights.length === 0) {
+          throw new Error('No highlights to export')
+        }
+
+        // Export with progress updates
+        await exportService.exportHighlights(
+          inputPath,
+          outputPath,
+          highlights,
+          { videoFormat, quality },
+          (percent) => {
+            const message =
+              percent < 50
+                ? 'Processing highlight segments...'
+                : percent < 90
+                  ? 'Encoding highlights...'
+                  : 'Finalizing...'
+            exportService.sendProgress(percent, message, 'processing')
+          }
+        )
+
+        // Send completion
+        exportService.sendProgress(100, 'Highlights export complete!', 'complete')
+
+        return { success: true }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Highlights export failed'
         exportService.sendProgress(0, errorMessage, 'error')
         return { success: false, error: errorMessage }
       }

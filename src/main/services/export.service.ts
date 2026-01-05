@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron'
 import { promises as fs } from 'fs'
 import * as path from 'path'
-import { CutDecision, IPC_CHANNELS, VideoProject } from '../../shared/types'
+import { CutDecision, Highlight, IPC_CHANNELS, VideoProject } from '../../shared/types'
 import { ffmpegService } from './ffmpeg.service'
 
 /**
@@ -196,6 +196,70 @@ export class ExportService {
 
     if (segments.length === 0) {
       throw new Error('No content remaining after cuts')
+    }
+
+    // Use FFmpeg service for export
+    await ffmpegService.exportWithCuts(
+      inputPath,
+      outputPath,
+      segments,
+      onProgress || (() => {})
+    )
+  }
+
+  /**
+   * Get segments from highlights (highlights define what to KEEP)
+   * @param highlights - Array of highlights
+   * @returns Array of segments to keep
+   */
+  getHighlightSegments(highlights: Highlight[]): KeptSegment[] {
+    if (highlights.length === 0) {
+      return []
+    }
+
+    // Sort highlights by start time
+    const sortedHighlights = [...highlights].sort((a, b) => a.startTime - b.startTime)
+
+    // Merge overlapping highlights
+    const mergedSegments: KeptSegment[] = []
+    for (const highlight of sortedHighlights) {
+      if (mergedSegments.length === 0) {
+        mergedSegments.push({ start: highlight.startTime, end: highlight.endTime })
+      } else {
+        const last = mergedSegments[mergedSegments.length - 1]
+        if (highlight.startTime <= last.end) {
+          // Overlapping, merge them
+          last.end = Math.max(last.end, highlight.endTime)
+        } else {
+          mergedSegments.push({ start: highlight.startTime, end: highlight.endTime })
+        }
+      }
+    }
+
+    // Filter out segments that are too short (less than 0.1 seconds)
+    return mergedSegments.filter((seg) => seg.end - seg.start >= 0.1)
+  }
+
+  /**
+   * Export video with only highlights (keeping only highlight segments)
+   * @param inputPath - Path to source video
+   * @param outputPath - Path for output video
+   * @param highlights - Array of highlights to include
+   * @param options - Export options (format, quality)
+   * @param onProgress - Progress callback (0-100)
+   */
+  async exportHighlights(
+    inputPath: string,
+    outputPath: string,
+    highlights: Highlight[],
+    options: { videoFormat?: string; quality?: string } = {},
+    onProgress?: (percent: number) => void
+  ): Promise<void> {
+    // Calculate segments to keep from highlights
+    const segments = this.getHighlightSegments(highlights)
+
+    if (segments.length === 0) {
+      throw new Error('No highlights to export')
     }
 
     // Use FFmpeg service for export

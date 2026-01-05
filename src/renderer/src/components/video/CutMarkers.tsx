@@ -1,6 +1,7 @@
 import { useCallback, useState, useMemo } from 'react'
-import { Scissors, X, Check, AlertCircle } from 'lucide-react'
+import { Scissors, Check, X } from 'lucide-react'
 import type { CutDecision } from '@shared/types'
+import { useCutsStore } from '@renderer/stores/cuts.store'
 
 interface CutMarkersProps {
   cuts: CutDecision[]
@@ -13,40 +14,36 @@ interface CutMarkersProps {
   onSeekToCut?: (cut: CutDecision) => void
 }
 
-const CUT_STATUS_STYLES = {
+const CUT_COLORS = {
   pending: {
-    bg: 'bg-amber-500/15',
-    border: 'border-amber-500/40',
-    borderHover: 'hover:border-amber-400/60',
-    accent: '#f59e0b',
-    icon: AlertCircle,
-    label: 'Pending Review'
+    bg: 'rgba(245, 158, 11, 0.12)',
+    bgHover: 'rgba(245, 158, 11, 0.18)',
+    border: '#f59e0b',
+    borderFaded: 'rgba(245, 158, 11, 0.5)',
+    text: '#fbbf24',
+    stripe: 'rgba(245, 158, 11, 0.08)'
   },
   accepted: {
-    bg: 'bg-emerald-500/15',
-    border: 'border-emerald-500/40',
-    borderHover: 'hover:border-emerald-400/60',
-    accent: '#22c55e',
-    icon: Check,
-    label: 'Accepted'
+    bg: 'rgba(34, 197, 94, 0.12)',
+    bgHover: 'rgba(34, 197, 94, 0.18)',
+    border: '#22c55e',
+    borderFaded: 'rgba(34, 197, 94, 0.5)',
+    text: '#4ade80',
+    stripe: 'rgba(34, 197, 94, 0.08)'
   },
   rejected: {
-    bg: 'bg-red-500/10',
-    border: 'border-red-500/30',
-    borderHover: 'hover:border-red-400/50',
-    accent: '#ef4444',
-    icon: X,
-    label: 'Rejected'
+    bg: 'rgba(239, 68, 68, 0.08)',
+    bgHover: 'rgba(239, 68, 68, 0.12)',
+    border: '#ef4444',
+    borderFaded: 'rgba(239, 68, 68, 0.4)',
+    text: '#f87171',
+    stripe: 'rgba(239, 68, 68, 0.06)'
   }
 } as const
 
 function formatDuration(seconds: number): string {
-  if (seconds < 1) {
-    return `${Math.round(seconds * 1000)}ms`
-  }
-  if (seconds < 60) {
-    return `${seconds.toFixed(1)}s`
-  }
+  if (seconds < 1) return `${Math.round(seconds * 1000)}ms`
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
   const mins = Math.floor(seconds / 60)
   const secs = seconds % 60
   return `${mins}m ${secs.toFixed(0)}s`
@@ -55,38 +52,39 @@ function formatDuration(seconds: number): string {
 function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60)
   const secs = Math.floor(seconds % 60)
-  const frames = Math.floor((seconds % 1) * 30)
-  return `${mins}:${secs.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`
+  return `${mins}:${secs.toString().padStart(2, '0')}`
 }
 
 interface CutMarkerProps {
   cut: CutDecision
   left: number
-  width: number
+  markerWidth: number
   isSelected: boolean
   onSelect: () => void
   onSeek: () => void
 }
 
-function CutMarker({ cut, left, width, isSelected, onSelect, onSeek }: CutMarkerProps) {
+function CutMarker({ cut, left, markerWidth, isSelected, onSelect, onSeek }: CutMarkerProps) {
   const [isHovered, setIsHovered] = useState(false)
-  const style = CUT_STATUS_STYLES[cut.status]
-  const StatusIcon = style.icon
-
+  const { acceptCut, rejectCut } = useCutsStore()
+  const colors = CUT_COLORS[cut.status]
   const cutDuration = cut.endTime - cut.startTime
+
+  // Determine if we have room for inline actions
+  const showInlineActions = markerWidth > 80 && cut.status === 'pending'
+  const showLabel = markerWidth > 50
 
   return (
     <div
-      className={`
-        absolute top-0 bottom-0 cursor-pointer transition-all duration-150
-        ${style.bg}
-        ${isSelected ? 'ring-1 ring-white/30 z-20' : 'z-10'}
-      `}
+      className={`absolute top-1 bottom-1 cursor-pointer transition-all duration-150 rounded-sm ${
+        isSelected ? 'ring-2 ring-white/40 ring-offset-1 ring-offset-[#0a0a0b] z-30' : 'z-10'
+      } ${isHovered ? 'z-20' : ''}`}
       style={{
         left: `${left}px`,
-        width: `${Math.max(width, 3)}px`,
-        borderLeft: `2px solid ${style.accent}`,
-        borderRight: width > 6 ? `1px solid ${style.accent}40` : 'none'
+        width: `${Math.max(markerWidth, 4)}px`,
+        background: isHovered ? colors.bgHover : colors.bg,
+        borderLeft: `2px solid ${colors.border}`,
+        borderRight: markerWidth > 8 ? `1px solid ${colors.borderFaded}` : 'none'
       }}
       onClick={(e) => {
         e.stopPropagation()
@@ -99,105 +97,174 @@ function CutMarker({ cut, left, width, isSelected, onSelect, onSeek }: CutMarker
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Diagonal stripes pattern for visual distinction */}
-      <div
-        className="absolute inset-0 opacity-30"
-        style={{
-          backgroundImage: `repeating-linear-gradient(
-            -45deg,
-            transparent,
-            transparent 4px,
-            ${style.accent}15 4px,
-            ${style.accent}15 8px
-          )`
-        }}
-      />
-
-      {/* Top marker indicator */}
-      <div
-        className="absolute -top-0 left-0 h-1 transition-all duration-150"
-        style={{
-          width: `${Math.max(width, 3)}px`,
-          background: `linear-gradient(to right, ${style.accent}, ${style.accent}80)`
-        }}
-      />
-
-      {/* Cut type badge - only show if wide enough */}
-      {width > 40 && (
+      {/* Striped pattern for rejected cuts */}
+      {cut.status === 'rejected' && (
         <div
-          className="absolute top-2 left-1 flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium uppercase tracking-wider"
+          className="absolute inset-0 opacity-60"
           style={{
-            background: `${style.accent}30`,
-            color: style.accent,
-            border: `1px solid ${style.accent}40`
+            backgroundImage: `repeating-linear-gradient(
+              45deg,
+              transparent,
+              transparent 3px,
+              ${colors.stripe} 3px,
+              ${colors.stripe} 6px
+            )`
           }}
-        >
-          <Scissors className="w-2.5 h-2.5" />
-          {cut.type}
-        </div>
+        />
       )}
+
+      {/* Diagonal pattern for pending */}
+      {cut.status === 'pending' && (
+        <div
+          className="absolute inset-0 opacity-40"
+          style={{
+            backgroundImage: `repeating-linear-gradient(
+              -45deg,
+              transparent,
+              transparent 4px,
+              ${colors.stripe} 4px,
+              ${colors.stripe} 8px
+            )`
+          }}
+        />
+      )}
+
+      {/* Solid fill for accepted */}
+      {cut.status === 'accepted' && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `linear-gradient(to right, ${colors.bg}, ${colors.bgHover})`
+          }}
+        />
+      )}
+
+      {/* Top accent bar */}
+      <div
+        className="absolute top-0 left-0 right-0 h-1"
+        style={{ background: colors.border }}
+      />
+
+      {/* Content */}
+      <div className="relative h-full flex items-center justify-between px-1.5 gap-1">
+        {/* Left: Type label */}
+        {showLabel && (
+          <div
+            className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider truncate"
+            style={{ color: colors.text }}
+          >
+            <Scissors className="w-2.5 h-2.5 flex-shrink-0" />
+            <span className="truncate">{cut.type}</span>
+          </div>
+        )}
+
+        {/* Right: Inline actions for pending cuts */}
+        {showInlineActions && (
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                acceptCut(cut.id)
+              }}
+              className="p-1 rounded bg-emerald-500/20 hover:bg-emerald-500/40 text-emerald-400 transition-colors"
+              title="Accept cut"
+            >
+              <Check className="w-3 h-3" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                rejectCut(cut.id)
+              }}
+              className="p-1 rounded bg-red-500/20 hover:bg-red-500/40 text-red-400 transition-colors"
+              title="Reject cut"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Hover tooltip */}
       {isHovered && (
         <div
           className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 pointer-events-none"
-          style={{ minWidth: '180px' }}
+          style={{ minWidth: '200px' }}
         >
-          <div className="bg-[#1a1a1c] border border-[#2a2a2e] rounded-lg shadow-2xl overflow-hidden">
+          <div className="bg-[#151517] border border-[#2a2a2e] rounded-lg shadow-2xl overflow-hidden">
             {/* Header */}
             <div
-              className="flex items-center gap-2 px-3 py-2 border-b border-[#2a2a2e]"
-              style={{ background: `${style.accent}15` }}
+              className="flex items-center justify-between px-3 py-2 border-b border-[#252528]"
+              style={{ background: `${colors.bg}` }}
             >
-              <StatusIcon
-                className="w-3.5 h-3.5"
-                style={{ color: style.accent }}
-              />
-              <span
-                className="text-xs font-semibold uppercase tracking-wide"
-                style={{ color: style.accent }}
-              >
-                {style.label}
+              <div className="flex items-center gap-2">
+                {cut.status === 'pending' && (
+                  <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                )}
+                {cut.status === 'accepted' && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                {cut.status === 'rejected' && <X className="w-3.5 h-3.5 text-red-400" />}
+                <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: colors.text }}>
+                  {cut.status === 'pending' ? 'Pending Review' : cut.status}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono text-[#808088]">
+                {formatDuration(cutDuration)}
               </span>
             </div>
 
             {/* Content */}
-            <div className="px-3 py-2 space-y-1.5">
+            <div className="px-3 py-2 space-y-2">
               {/* Time range */}
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#71717a] font-medium">TIME</span>
-                <span className="font-mono text-[#a1a1aa]">
-                  {formatTime(cut.startTime)} - {formatTime(cut.endTime)}
-                </span>
-              </div>
-
-              {/* Duration */}
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#71717a] font-medium">DURATION</span>
-                <span className="font-mono text-[#a1a1aa]">
-                  {formatDuration(cutDuration)}
+                <span className="text-[#606068] font-medium uppercase tracking-wider">Time</span>
+                <span className="font-mono text-[#b0b0b8]">
+                  {formatTime(cut.startTime)} → {formatTime(cut.endTime)}
                 </span>
               </div>
 
               {/* Cut type */}
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#71717a] font-medium">TYPE</span>
-                <span className="text-[#a1a1aa] capitalize">{cut.type}</span>
+                <span className="text-[#606068] font-medium uppercase tracking-wider">Type</span>
+                <span className="text-[#b0b0b8] capitalize">{cut.type}</span>
               </div>
 
               {/* Reason */}
               {cut.reason && (
-                <div className="pt-1.5 border-t border-[#2a2a2e]">
-                  <p className="text-[10px] text-[#808086] leading-relaxed line-clamp-2">
-                    {cut.reason}
-                  </p>
+                <div className="pt-2 border-t border-[#252528]">
+                  <p className="text-[10px] text-[#909098] leading-relaxed">{cut.reason}</p>
                 </div>
               )}
             </div>
 
+            {/* Actions for pending */}
+            {cut.status === 'pending' && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-[#0d0d0f] border-t border-[#252528]">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    acceptCut(cut.id)
+                  }}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-[10px] font-medium transition-colors pointer-events-auto"
+                >
+                  <Check className="w-3 h-3" />
+                  Accept
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    rejectCut(cut.id)
+                  }}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded bg-red-500/20 hover:bg-red-500/30 text-red-400 text-[10px] font-medium transition-colors pointer-events-auto"
+                >
+                  <X className="w-3 h-3" />
+                  Reject
+                </button>
+              </div>
+            )}
+
             {/* Footer hint */}
-            <div className="px-3 py-1.5 bg-[#0d0d0f] text-[9px] text-[#52525a]">
-              Double-click to seek
+            <div className="px-3 py-1.5 bg-[#0a0a0b] text-[9px] text-[#505058] border-t border-[#1a1a1c]">
+              Double-click to seek • Click to select
             </div>
           </div>
 
@@ -227,14 +294,16 @@ export function CutMarkers({
   onSeekToCut
 }: CutMarkersProps) {
   // Calculate visible range for optimization
-  const visibleStart = scrollLeft / ((width * zoom) / duration)
-  const visibleEnd = (scrollLeft + width) / ((width * zoom) / duration)
+  const timelineWidth = width * zoom
+  const visibleStart = (scrollLeft / timelineWidth) * duration
+  const visibleEnd = ((scrollLeft + width) / timelineWidth) * duration
 
-  // Filter to only visible cuts
+  // Filter to only visible cuts and sort by status (pending first, then accepted, then rejected)
   const visibleCuts = useMemo(() => {
-    return cuts.filter((cut) => {
-      return cut.endTime >= visibleStart && cut.startTime <= visibleEnd
-    })
+    const statusOrder = { pending: 0, accepted: 1, rejected: 2 }
+    return cuts
+      .filter((cut) => cut.endTime >= visibleStart && cut.startTime <= visibleEnd)
+      .sort((a, b) => statusOrder[a.status] - statusOrder[b.status])
   }, [cuts, visibleStart, visibleEnd])
 
   const handleSelectCut = useCallback(
@@ -255,23 +324,24 @@ export function CutMarkers({
     [onSeekToCut]
   )
 
+  if (!duration) return null
+
   return (
-    <div className="absolute inset-0 pointer-events-none">
-      <div className="relative h-full pointer-events-auto">
+    <div className="absolute inset-0">
+      <div className="relative h-full">
         {visibleCuts.map((cut) => {
-          const timelineWidth = width * zoom
           const left = (cut.startTime / duration) * timelineWidth - scrollLeft
           const cutWidth = ((cut.endTime - cut.startTime) / duration) * timelineWidth
 
           // Skip if completely out of view
-          if (left + cutWidth < 0 || left > width) return null
+          if (left + cutWidth < -10 || left > width + 10) return null
 
           return (
             <CutMarker
               key={cut.id}
               cut={cut}
               left={left}
-              width={cutWidth}
+              markerWidth={cutWidth}
               isSelected={selectedCutId === cut.id}
               onSelect={() => handleSelectCut(cut.id)}
               onSeek={() => handleSeekToCut(cut)}

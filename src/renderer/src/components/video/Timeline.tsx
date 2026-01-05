@@ -54,7 +54,7 @@ export function Timeline() {
   const audioUrl = useMemo(() => {
     if (!filePath) return null
     // Use custom protocol for local file access
-    return `local-video://${encodeURIComponent(filePath)}`
+    return `local-video://${filePath}`
   }, [filePath])
 
   // Update container width on resize

@@ -57,59 +57,7 @@ export function Waveform({
       fillParent: true,
       minPxPerSec: 1,
       autoCenter: false,
-      backend: 'WebAudio',
-      mediaControls: false,
-      // Custom gradient for waveform
-      renderFunction: (channels, ctx) => {
-        const { width, height } = ctx.canvas
-        const scale = channels[0].length / width
-        const step = Math.ceil(scale)
-
-        ctx.clearRect(0, 0, width, height)
-
-        // Create gradient
-        const gradient = ctx.createLinearGradient(0, 0, 0, height)
-        gradient.addColorStop(0, '#60a5fa')
-        gradient.addColorStop(0.3, '#3b82f6')
-        gradient.addColorStop(0.5, '#2563eb')
-        gradient.addColorStop(0.7, '#3b82f6')
-        gradient.addColorStop(1, '#60a5fa')
-
-        ctx.fillStyle = gradient
-        ctx.beginPath()
-
-        // Draw mirrored waveform
-        const centerY = height / 2
-
-        for (let i = 0; i < width; i++) {
-          let min = 1
-          let max = -1
-
-          for (let j = 0; j < step; j++) {
-            const datum = channels[0][Math.floor(i * scale) + j]
-            if (datum < min) min = datum
-            if (datum > max) max = datum
-          }
-
-          // Draw bar with rounded appearance
-          const barHeight = Math.max(2, (max - min) * centerY * 0.9)
-          const x = i
-          const y = centerY - barHeight / 2
-
-          ctx.roundRect(x, y, 1.5, barHeight, 0.75)
-        }
-
-        ctx.fill()
-
-        // Add subtle glow effect overlay
-        const glowGradient = ctx.createLinearGradient(0, 0, 0, height)
-        glowGradient.addColorStop(0, 'rgba(96, 165, 250, 0.1)')
-        glowGradient.addColorStop(0.5, 'rgba(96, 165, 250, 0)')
-        glowGradient.addColorStop(1, 'rgba(96, 165, 250, 0.1)')
-
-        ctx.fillStyle = glowGradient
-        ctx.fillRect(0, 0, width, height)
-      }
+      mediaControls: false
     })
 
     wavesurferRef.current = wavesurfer
@@ -124,6 +72,11 @@ export function Waveform({
     })
 
     wavesurfer.on('error', (err) => {
+      // Ignore abort errors - these happen during cleanup
+      if (err?.name === 'AbortError' || err?.message?.includes('abort')) {
+        console.log('Waveform load aborted (component unmounted)')
+        return
+      }
       setIsLoading(false)
       setError(err?.message || 'Failed to load audio')
     })
@@ -145,7 +98,12 @@ export function Waveform({
     wavesurfer.load(audioUrl)
 
     return () => {
-      wavesurfer.destroy()
+      try {
+        wavesurfer.destroy()
+      } catch (e) {
+        // Ignore abort errors during cleanup
+        console.log('Waveform cleanup:', e)
+      }
       wavesurferRef.current = null
     }
   }, [audioUrl])

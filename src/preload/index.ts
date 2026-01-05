@@ -6,7 +6,8 @@ import type {
   TranscriptSegment,
   WhisperModel,
   ExportOptions,
-  ExportProgress
+  ExportProgress,
+  ExportHighlightsOptions
 } from '@shared/types'
 
 // Types for callback functions
@@ -212,6 +213,15 @@ const api = {
      */
     edl: (options: ExportOptions): Promise<void> => {
       return ipcRenderer.invoke(IPC_CHANNELS.EXPORT_EDL, options)
+    },
+
+    /**
+     * Export highlights only (keeping only highlight segments)
+     * @param options - Export options with highlights
+     * @returns Promise that resolves when export completes
+     */
+    highlights: (options: ExportHighlightsOptions): Promise<{ success: boolean; error?: string }> => {
+      return ipcRenderer.invoke(IPC_CHANNELS.EXPORT_HIGHLIGHTS, options)
     },
 
     /**

@@ -133,6 +133,14 @@ export interface ExportOptions {
   quality?: 'high' | 'medium' | 'low'
 }
 
+export interface ExportHighlightsOptions {
+  inputPath: string
+  outputPath: string
+  highlights: Highlight[]
+  videoFormat?: 'mp4' | 'mov' | 'webm'
+  quality?: 'high' | 'medium' | 'low'
+}
+
 export interface ExportProgress {
   status: 'idle' | 'processing' | 'complete' | 'error'
   progress: number
@@ -185,6 +193,7 @@ export const IPC_CHANNELS = {
   // Export
   EXPORT_VIDEO: 'export:video',
   EXPORT_EDL: 'export:edl',
+  EXPORT_HIGHLIGHTS: 'export:highlights',
   EXPORT_PROGRESS: 'export:progress',
   EXPORT_SAVE_DIALOG: 'export:save-dialog',
 

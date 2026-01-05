@@ -1,17 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Volume2,
-  Maximize2,
-  Upload,
-  Film,
-  Wand2
-} from 'lucide-react'
+import { Upload, Film, Wand2 } from 'lucide-react'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
+import { VideoPlayer } from '@renderer/components/video/VideoPlayer'
+import { Timeline } from '@renderer/components/video/Timeline'
 import { useVideoStore } from '@renderer/stores/video.store'
 import { ipc } from '@renderer/lib/ipc'
 
@@ -247,208 +239,13 @@ function WelcomeScreen({
 }
 
 function VideoEditor() {
-  const { filePath, isPlaying, currentTime, duration, setIsPlaying, setCurrentTime } =
-    useVideoStore()
-  const videoRef = useRef<HTMLVideoElement>(null)
-
-  // Format time as MM:SS
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  const handlePlayPause = () => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.pause()
-      } else {
-        videoRef.current.play()
-      }
-      setIsPlaying(!isPlaying)
-    }
-  }
-
-  const handleTimeUpdate = () => {
-    if (videoRef.current) {
-      setCurrentTime(videoRef.current.currentTime)
-    }
-  }
-
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const time = parseFloat(e.target.value)
-    if (videoRef.current) {
-      videoRef.current.currentTime = time
-      setCurrentTime(time)
-    }
-  }
-
-  const handleSkip = (seconds: number) => {
-    if (videoRef.current) {
-      const newTime = Math.max(0, Math.min(duration, currentTime + seconds))
-      videoRef.current.currentTime = newTime
-      setCurrentTime(newTime)
-    }
-  }
-
   return (
     <div className="h-full flex flex-col">
-      {/* Video Preview Area */}
-      <div className="flex-1 flex items-center justify-center bg-black/50 relative overflow-hidden">
-        {/* Video Grid Background */}
-        <div
-          className="absolute inset-0 opacity-[0.02]"
-          style={{
-            backgroundImage: `
-              linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px),
-              linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)
-            `,
-            backgroundSize: '20px 20px'
-          }}
-        />
+      {/* Video Player - Professional transport controls, cut skipping */}
+      <VideoPlayer className="flex-1" />
 
-        {/* Video Element */}
-        <video
-          ref={videoRef}
-          src={filePath ? `local-video://${encodeURIComponent(filePath)}` : undefined}
-          className="max-h-full max-w-full object-contain"
-          onTimeUpdate={handleTimeUpdate}
-          onEnded={() => setIsPlaying(false)}
-        />
-
-        {/* Vignette Effect */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.4) 100%)'
-          }}
-        />
-      </div>
-
-      {/* Timeline & Controls */}
-      <div
-        className="
-          bg-gradient-to-t from-[--color-surface] to-[--color-surface]/95
-          border-t border-[--color-border-subtle]
-        "
-      >
-        {/* Timeline Scrubber */}
-        <div className="px-4 pt-3">
-          <div className="relative h-2 group">
-            {/* Track Background */}
-            <div className="absolute inset-0 rounded-full bg-[--color-surface-elevated] overflow-hidden">
-              {/* Progress Fill */}
-              <div
-                className="h-full bg-gradient-to-r from-amber-600 to-amber-500 rounded-full"
-                style={{ width: `${(currentTime / Math.max(duration, 1)) * 100}%` }}
-              />
-            </div>
-
-            {/* Input Range */}
-            <input
-              type="range"
-              min={0}
-              max={duration || 100}
-              step={0.1}
-              value={currentTime}
-              onChange={handleSeek}
-              className="
-                absolute inset-0 w-full opacity-0 cursor-pointer
-              "
-            />
-
-            {/* Playhead */}
-            <div
-              className="
-                absolute top-1/2 -translate-y-1/2 -translate-x-1/2
-                w-4 h-4 rounded-full
-                bg-white shadow-lg shadow-black/30
-                border-2 border-amber-500
-                opacity-0 group-hover:opacity-100 transition-opacity
-                pointer-events-none
-              "
-              style={{ left: `${(currentTime / Math.max(duration, 1)) * 100}%` }}
-            />
-          </div>
-
-          {/* Time Display */}
-          <div className="flex justify-between mt-1.5 text-xs font-mono text-[--color-text-muted]">
-            <span>{formatTime(currentTime)}</span>
-            <span>{formatTime(duration)}</span>
-          </div>
-        </div>
-
-        {/* Playback Controls */}
-        <div className="flex items-center justify-center gap-2 py-3">
-          {/* Skip Back */}
-          <button
-            onClick={() => handleSkip(-10)}
-            className="
-              p-2.5 rounded-lg
-              text-[--color-text-muted] hover:text-[--color-text-primary]
-              hover:bg-white/5 transition-colors
-            "
-            title="Skip back 10s"
-          >
-            <SkipBack className="w-5 h-5" />
-          </button>
-
-          {/* Play/Pause */}
-          <button
-            onClick={handlePlayPause}
-            className="
-              p-4 rounded-full
-              bg-gradient-to-b from-white to-gray-200
-              text-black shadow-lg shadow-black/20
-              hover:from-gray-100 hover:to-gray-300
-              transition-all duration-150
-              active:scale-95
-            "
-          >
-            {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
-          </button>
-
-          {/* Skip Forward */}
-          <button
-            onClick={() => handleSkip(10)}
-            className="
-              p-2.5 rounded-lg
-              text-[--color-text-muted] hover:text-[--color-text-primary]
-              hover:bg-white/5 transition-colors
-            "
-            title="Skip forward 10s"
-          >
-            <SkipForward className="w-5 h-5" />
-          </button>
-
-          {/* Spacer */}
-          <div className="w-8" />
-
-          {/* Volume */}
-          <button
-            className="
-              p-2 rounded-lg
-              text-[--color-text-muted] hover:text-[--color-text-primary]
-              hover:bg-white/5 transition-colors
-            "
-            title="Volume"
-          >
-            <Volume2 className="w-4.5 h-4.5" />
-          </button>
-
-          {/* Fullscreen */}
-          <button
-            className="
-              p-2 rounded-lg
-              text-[--color-text-muted] hover:text-[--color-text-primary]
-              hover:bg-white/5 transition-colors
-            "
-            title="Fullscreen"
-          >
-            <Maximize2 className="w-4.5 h-4.5" />
-          </button>
-        </div>
-      </div>
+      {/* Timeline - Waveform, cuts, chapters, highlights */}
+      <Timeline />
     </div>
   )
 }

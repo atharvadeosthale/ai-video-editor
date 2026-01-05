@@ -105,7 +105,7 @@ app.whenReady().then(() => {
             "style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data: blob: local-video:; " +
             "media-src 'self' blob: local-video:; " +
-            "connect-src 'self' https://openrouter.ai https://*.openrouter.ai https://huggingface.co https://*.huggingface.co ws://localhost:* http://localhost:*; " +
+            "connect-src 'self' blob: https://openrouter.ai https://*.openrouter.ai https://huggingface.co https://*.huggingface.co ws://localhost:* http://localhost:*; " +
             "font-src 'self' data:;"
         ]
       }
@@ -114,8 +114,16 @@ app.whenReady().then(() => {
 
   // Register protocol handler for local video files
   protocol.handle('local-video', (request) => {
-    // Convert local-video://path to file path
-    const filePath = decodeURIComponent(request.url.replace('local-video://', ''))
+    // Remove protocol prefix to get file path
+    let filePath = request.url.replace('local-video://', '')
+    // Decode any encoded characters (spaces become %20, etc.)
+    filePath = decodeURIComponent(filePath)
+    // On Windows, remove leading slash before drive letter (e.g., /C:/path -> C:/path)
+    if (process.platform === 'win32' && filePath.startsWith('/')) {
+      filePath = filePath.slice(1)
+    }
+    console.log('[Protocol] local-video request:', request.url)
+    console.log('[Protocol] Resolved path:', filePath)
     return net.fetch(pathToFileURL(filePath).toString())
   })
 

@@ -4,7 +4,8 @@ import type {
   TranscriptSegment,
   WhisperModel,
   ExportOptions,
-  ExportProgress
+  ExportProgress,
+  ExportHighlightsOptions
 } from '@shared/types'
 
 // Transcription progress data
@@ -159,6 +160,12 @@ interface ExportAPI {
    * @param options - Export options
    */
   edl: (options: ExportOptions) => Promise<void>
+
+  /**
+   * Export highlights only (keeping only highlight segments)
+   * @param options - Export options with highlights
+   */
+  highlights: (options: ExportHighlightsOptions) => Promise<{ success: boolean; error?: string }>
 
   /**
    * Open save dialog for export
