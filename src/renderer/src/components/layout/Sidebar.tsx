@@ -5,12 +5,16 @@ import {
   Scissors,
   ChevronLeft,
   ChevronRight,
-  Clock
+  Flag,
+  Star
 } from 'lucide-react'
 import { TranscriptPanel } from '@renderer/components/transcript'
 import { AIChat } from '@renderer/components/ai/AIChat'
+import { CutList } from '@renderer/components/ai/CutList'
+import { ChapterList } from '@renderer/components/ai/ChapterList'
+import { HighlightList } from '@renderer/components/ai/HighlightList'
 
-type TabId = 'ai' | 'transcript' | 'cuts'
+type TabId = 'ai' | 'transcript' | 'cuts' | 'chapters' | 'highlights'
 
 interface TabConfig {
   id: TabId
@@ -27,7 +31,9 @@ const tabs: TabConfig[] = [
     icon: <FileText className="w-4 h-4" />,
     shortLabel: 'Text'
   },
-  { id: 'cuts', label: 'Cuts', icon: <Scissors className="w-4 h-4" />, shortLabel: 'Cuts' }
+  { id: 'cuts', label: 'Cuts', icon: <Scissors className="w-4 h-4" />, shortLabel: 'Cuts' },
+  { id: 'chapters', label: 'Chapters', icon: <Flag className="w-4 h-4" />, shortLabel: 'Ch' },
+  { id: 'highlights', label: 'Highlights', icon: <Star className="w-4 h-4" />, shortLabel: 'HL' }
 ]
 
 interface SidebarProps {
@@ -119,8 +125,8 @@ export function Sidebar({ isCollapsed, onToggleCollapse }: SidebarProps) {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`
-                flex-1 flex items-center justify-center gap-2 px-3 py-3
-                text-sm font-medium transition-all duration-150
+                flex-1 flex items-center justify-center gap-1.5 px-2 py-3
+                text-xs font-medium transition-all duration-150
                 border-b-2 -mb-px
                 ${
                   activeTab === tab.id
@@ -130,7 +136,7 @@ export function Sidebar({ isCollapsed, onToggleCollapse }: SidebarProps) {
               `}
             >
               <span className={activeTab === tab.id ? 'text-amber-400' : ''}>{tab.icon}</span>
-              <span className="hidden lg:inline">{tab.shortLabel}</span>
+              <span className="hidden xl:inline">{tab.shortLabel}</span>
             </button>
           ))}
         </div>
@@ -138,73 +144,11 @@ export function Sidebar({ isCollapsed, onToggleCollapse }: SidebarProps) {
 
       {/* Tab Content */}
       <div className="flex-1 overflow-hidden">
-        {activeTab === 'ai' && <AITabContent />}
-        {activeTab === 'transcript' && <TranscriptTabContent />}
-        {activeTab === 'cuts' && <CutsTabContent />}
-      </div>
-    </div>
-  )
-}
-
-function AITabContent() {
-  return <AIChat />
-}
-
-function TranscriptTabContent() {
-  return <TranscriptPanel />
-}
-
-function CutsTabContent() {
-  return (
-    <div className="h-full flex flex-col">
-      {/* Cuts Header */}
-      <div className="p-4 border-b border-[--color-border-subtle]">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[--color-text-primary]">Suggested Cuts</h3>
-          <div className="flex items-center gap-1.5 text-xs text-[--color-text-muted]">
-            <Clock className="w-3.5 h-3.5" />
-            <span>0 cuts</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Cuts List */}
-      <div className="flex-1 overflow-y-auto p-4">
-        <div className="text-center py-12">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-[--color-surface-elevated] flex items-center justify-center">
-            <Scissors className="w-8 h-8 text-[--color-text-muted]/50" />
-          </div>
-          <p className="text-sm text-[--color-text-muted] mb-2">No cuts suggested</p>
-          <p className="text-xs text-[--color-text-muted]/70 max-w-[180px] mx-auto">
-            AI will suggest cuts based on transcript analysis
-          </p>
-        </div>
-      </div>
-
-      {/* Actions */}
-      <div className="p-3 border-t border-[--color-border-subtle]">
-        <div className="flex gap-2">
-          <button
-            disabled
-            className="
-              flex-1 px-3 py-2 text-sm font-medium rounded-lg
-              bg-[--color-surface-elevated] text-[--color-text-muted]
-              cursor-not-allowed opacity-50
-            "
-          >
-            Accept All
-          </button>
-          <button
-            disabled
-            className="
-              flex-1 px-3 py-2 text-sm font-medium rounded-lg
-              bg-[--color-surface-elevated] text-[--color-text-muted]
-              cursor-not-allowed opacity-50
-            "
-          >
-            Reject All
-          </button>
-        </div>
+        {activeTab === 'ai' && <AIChat />}
+        {activeTab === 'transcript' && <TranscriptPanel />}
+        {activeTab === 'cuts' && <CutList />}
+        {activeTab === 'chapters' && <ChapterList />}
+        {activeTab === 'highlights' && <HighlightList />}
       </div>
     </div>
   )

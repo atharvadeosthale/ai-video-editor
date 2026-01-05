@@ -2,9 +2,13 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { ZoomIn, ZoomOut, Maximize2, RotateCcw } from 'lucide-react'
 import { useVideoStore } from '@renderer/stores/video.store'
 import { useCutsStore } from '@renderer/stores/cuts.store'
+import { useChaptersStore } from '@renderer/stores/chaptersStore'
+import { useHighlightsStore } from '@renderer/stores/highlightsStore'
 import { TimeRuler } from './TimeRuler'
 import { Waveform } from './Waveform'
 import { CutMarkers } from './CutMarkers'
+import { ChapterMarkers } from './ChapterMarkers'
+import { HighlightMarkers } from './HighlightMarkers'
 
 const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16]
 const MIN_ZOOM = 0.5
@@ -32,6 +36,8 @@ export function Timeline() {
   } = useVideoStore()
 
   const { cuts, selectedCutId, selectCut } = useCutsStore()
+  const { chapters, addChapter } = useChaptersStore()
+  const { highlights } = useHighlightsStore()
 
   const [zoom, setZoom] = useState(1)
   const [scrollLeft, setScrollLeft] = useState(0)
@@ -196,6 +202,30 @@ export function Timeline() {
       setCurrentTime(cut.startTime)
     },
     [setCurrentTime]
+  )
+
+  // Handle seeking to chapter
+  const handleSeekToChapter = useCallback(
+    (chapter: { timestamp: number }) => {
+      setCurrentTime(chapter.timestamp)
+    },
+    [setCurrentTime]
+  )
+
+  // Handle seeking to highlight
+  const handleSeekToHighlight = useCallback(
+    (highlight: { startTime: number }) => {
+      setCurrentTime(highlight.startTime)
+    },
+    [setCurrentTime]
+  )
+
+  // Handle adding chapter at timestamp
+  const handleAddChapter = useCallback(
+    (timestamp: number) => {
+      addChapter(timestamp, `Chapter ${chapters.length + 1}`)
+    },
+    [addChapter, chapters.length]
   )
 
   const timelineWidth = containerWidth * zoom
@@ -387,6 +417,50 @@ export function Timeline() {
               selectedCutId={selectedCutId}
               onSelectCut={selectCut}
               onSeekToCut={handleSeekToCut}
+            />
+          </div>
+
+          {/* Chapter Markers Track */}
+          <div className="relative h-10 bg-[#0a0a0b] border-t border-[#1a1a1c]">
+            {/* Track label */}
+            <div className="absolute left-2 top-1 z-20 flex items-center gap-1.5 px-2 py-0.5 bg-[#0a0a0b]/80 rounded text-[9px] text-[#52525a] font-semibold uppercase tracking-wider backdrop-blur-sm">
+              <div className="w-1.5 h-1.5 rounded-full bg-cyan-500" />
+              Chapters
+              {chapters.length > 0 && (
+                <span className="ml-1 text-[#71717a]">({chapters.length})</span>
+              )}
+            </div>
+
+            <ChapterMarkers
+              chapters={chapters}
+              duration={duration}
+              zoom={zoom}
+              scrollLeft={scrollLeft}
+              width={containerWidth}
+              currentTime={currentTime}
+              onSeekToChapter={handleSeekToChapter}
+              onAddChapter={handleAddChapter}
+            />
+          </div>
+
+          {/* Highlight Markers Track */}
+          <div className="relative h-10 bg-[#0a0a0b] border-t border-[#1a1a1c]">
+            {/* Track label */}
+            <div className="absolute left-2 top-1 z-20 flex items-center gap-1.5 px-2 py-0.5 bg-[#0a0a0b]/80 rounded text-[9px] text-[#52525a] font-semibold uppercase tracking-wider backdrop-blur-sm">
+              <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+              Highlights
+              {highlights.length > 0 && (
+                <span className="ml-1 text-[#71717a]">({highlights.length})</span>
+              )}
+            </div>
+
+            <HighlightMarkers
+              highlights={highlights}
+              duration={duration}
+              zoom={zoom}
+              scrollLeft={scrollLeft}
+              width={containerWidth}
+              onSeekToHighlight={handleSeekToHighlight}
             />
           </div>
 

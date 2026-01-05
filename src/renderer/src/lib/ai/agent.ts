@@ -6,13 +6,13 @@
  */
 
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
-import { streamText, ModelMessage } from 'ai'
+import { streamText, ModelMessage, stepCountIs } from 'ai'
 import { allTools, ToolName } from './tools'
 import { SYSTEM_PROMPT, ANALYSIS_PROMPT } from './prompts'
 import type { AgentStatus, AIToolCall } from '@shared/types'
 
 // Default model to use
-const DEFAULT_MODEL = 'google/gemini-3-flash-preview'
+const DEFAULT_MODEL = 'openai/gpt-5-mini'
 
 // Maximum number of tool call rounds to prevent infinite loops
 const MAX_TOOL_ROUNDS = 50
@@ -54,17 +54,13 @@ function createClient(apiKey: string) {
 /**
  * Run a complete video analysis with the AI agent.
  *
- * This function handles the full agentic loop:
- * 1. Sends initial prompt to the model
- * 2. Processes tool calls as they occur
- * 3. Feeds tool results back to the model
- * 4. Continues until the model stops calling tools
+ * Uses AI SDK's built-in multi-step tool calling with stopWhen.
  *
  * @param apiKey - OpenRouter API key
  * @param videoContext - User's description of the video content
  * @param duration - Video duration in seconds
  * @param callbacks - Event callbacks for UI updates
- * @param model - Model to use (defaults to google/gemini-3-flash-preview)
+ * @param model - Model to use (defaults to openai/gpt-5-mini)
  */
 export async function runAnalysis(
   apiKey: string,
@@ -82,132 +78,76 @@ export async function runAnalysis(
   }
 
   const openrouter = createClient(apiKey)
-  const messages: ModelMessage[] = []
 
   try {
     // Build the initial user message with the analysis prompt
     const analysisPrompt = ANALYSIS_PROMPT(videoContext, duration)
-    messages.push({ role: 'user', content: analysisPrompt })
+    const initialMessages: ModelMessage[] = [{ role: 'user', content: analysisPrompt }]
 
     onStatusChange('thinking')
 
-    let toolRound = 0
-    let continueLoop = true
+    // Use AI SDK's built-in multi-step handling
+    const result = streamText({
+      model: openrouter(model),
+      system: SYSTEM_PROMPT,
+      messages: initialMessages,
+      tools: allTools,
+      temperature: 0.3,
+      stopWhen: stepCountIs(MAX_TOOL_ROUNDS)
+    })
 
-    while (continueLoop && toolRound < MAX_TOOL_ROUNDS) {
-      toolRound++
+    // Track tool calls to match with results
+    const pendingToolCalls = new Map<string, { toolName: string; input: unknown }>()
 
-      // Stream the response
-      const result = streamText({
-        model: openrouter(model),
-        system: SYSTEM_PROMPT,
-        messages,
-        tools: allTools,
-        temperature: 0.3 // Lower temperature for more consistent analysis
-      })
+    // Stream ALL events for real-time feedback
+    for await (const part of result.fullStream) {
+      switch (part.type) {
+        case 'text-delta':
+          onMessage(part.text)
+          onStatusChange('responding')
+          break
 
-      let assistantContent = ''
-      const toolCalls: Array<{ toolCallId: string; toolName: string; args: unknown }> = []
-      const toolResults: Array<{ toolCallId: string; toolName: string; result: unknown }> = []
-
-      // Process the stream
-      for await (const part of result.fullStream) {
-        switch (part.type) {
-          case 'text-delta':
-            assistantContent += part.text
-            onMessage(part.text)
-            onStatusChange('responding')
-            break
-
-          case 'tool-call':
-            onStatusChange('using_tool')
-            toolCalls.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              args: 'input' in part ? part.input : {}
-            })
-            break
-
-          case 'tool-result':
-            // eslint-disable-next-line no-case-declarations
-            const toolResult = 'output' in part ? part.output : part
-            toolResults.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              result: toolResult
-            })
-
-            // Notify about the tool call completion
-            // eslint-disable-next-line no-case-declarations
-            const matchingCall = toolCalls.find((tc) => tc.toolCallId === part.toolCallId)
-            if (matchingCall) {
-              onToolCall(part.toolName, matchingCall.args as Record<string, unknown>, toolResult)
-            }
-            break
-
-          case 'error':
-            throw new Error(String(part.error))
-        }
-      }
-
-      // Build the assistant message
-      if (assistantContent || toolCalls.length > 0) {
-        // Construct content array based on AI SDK v6 format
-        const contentParts: unknown[] = []
-
-        if (assistantContent) {
-          contentParts.push({ type: 'text', text: assistantContent })
-        }
-
-        for (const tc of toolCalls) {
-          contentParts.push({
-            type: 'tool-call',
-            toolCallId: tc.toolCallId,
-            toolName: tc.toolName,
-            args: tc.args
+        case 'tool-call':
+          onStatusChange('using_tool')
+          pendingToolCalls.set(part.toolCallId, {
+            toolName: part.toolName,
+            input: part.input
           })
-        }
+          break
 
-        messages.push({
-          role: 'assistant',
-          content: contentParts
-        } as ModelMessage)
-      }
-
-      // If there were tool calls, add the results as a tool message
-      if (toolResults.length > 0) {
-        messages.push({
-          role: 'tool',
-          content: toolResults.map((tr) => ({
-            type: 'tool-result' as const,
-            toolCallId: tr.toolCallId,
-            toolName: tr.toolName,
-            output: {
-              type: 'json' as const,
-              value: tr.result
+        case 'tool-result':
+          {
+            const toolCall = pendingToolCalls.get(part.toolCallId)
+            if (toolCall) {
+              onToolCall(
+                toolCall.toolName,
+                toolCall.input as Record<string, unknown>,
+                part.output
+              )
+              pendingToolCalls.delete(part.toolCallId)
             }
-          }))
-        } as ModelMessage)
-        onStatusChange('thinking')
-      } else {
-        // No more tool calls, we're done
-        continueLoop = false
+          }
+          onStatusChange('thinking')
+          break
+
+        case 'error':
+          throw new Error(String(part.error))
       }
     }
 
-    if (toolRound >= MAX_TOOL_ROUNDS) {
-      console.warn('Analysis reached maximum tool call rounds')
-    }
+    // Get the final response with all messages
+    const response = await result.response
+    const allMessages = [...initialMessages, ...response.messages]
 
     onStatusChange('idle')
     onComplete()
 
-    return { success: true, messages }
+    return { success: true, messages: allMessages }
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error))
     onError(err)
     onStatusChange('idle')
-    return { success: false, messages, error: err.message }
+    return { success: false, messages: [], error: err.message }
   }
 }
 
@@ -241,113 +181,68 @@ export async function sendMessage(
   try {
     onStatusChange('thinking')
 
-    let toolRound = 0
-    let continueLoop = true
+    // Use AI SDK's built-in multi-step handling
+    const result = streamText({
+      model: openrouter(model),
+      system: SYSTEM_PROMPT,
+      messages,
+      tools: allTools,
+      temperature: 0.3,
+      stopWhen: stepCountIs(MAX_TOOL_ROUNDS)
+    })
 
-    while (continueLoop && toolRound < MAX_TOOL_ROUNDS) {
-      toolRound++
+    // Track tool calls to match with results
+    const pendingToolCalls = new Map<string, { toolName: string; input: unknown }>()
 
-      const result = streamText({
-        model: openrouter(model),
-        system: SYSTEM_PROMPT,
-        messages,
-        tools: allTools,
-        temperature: 0.3
-      })
+    // Stream ALL events for real-time feedback
+    for await (const part of result.fullStream) {
+      switch (part.type) {
+        case 'text-delta':
+          onMessage(part.text)
+          onStatusChange('responding')
+          break
 
-      let assistantContent = ''
-      const toolCalls: Array<{ toolCallId: string; toolName: string; args: unknown }> = []
-      const toolResults: Array<{ toolCallId: string; toolName: string; result: unknown }> = []
-
-      for await (const part of result.fullStream) {
-        switch (part.type) {
-          case 'text-delta':
-            assistantContent += part.text
-            onMessage(part.text)
-            onStatusChange('responding')
-            break
-
-          case 'tool-call':
-            onStatusChange('using_tool')
-            toolCalls.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              args: 'input' in part ? part.input : {}
-            })
-            break
-
-          case 'tool-result':
-            // eslint-disable-next-line no-case-declarations
-            const toolResult = 'output' in part ? part.output : part
-            toolResults.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              result: toolResult
-            })
-
-            // eslint-disable-next-line no-case-declarations
-            const matchingCall = toolCalls.find((tc) => tc.toolCallId === part.toolCallId)
-            if (matchingCall) {
-              onToolCall(part.toolName, matchingCall.args as Record<string, unknown>, toolResult)
-            }
-            break
-
-          case 'error':
-            throw new Error(String(part.error))
-        }
-      }
-
-      if (assistantContent || toolCalls.length > 0) {
-        const contentParts: unknown[] = []
-
-        if (assistantContent) {
-          contentParts.push({ type: 'text', text: assistantContent })
-        }
-
-        for (const tc of toolCalls) {
-          contentParts.push({
-            type: 'tool-call',
-            toolCallId: tc.toolCallId,
-            toolName: tc.toolName,
-            args: tc.args
+        case 'tool-call':
+          onStatusChange('using_tool')
+          pendingToolCalls.set(part.toolCallId, {
+            toolName: part.toolName,
+            input: part.input
           })
-        }
+          break
 
-        messages.push({
-          role: 'assistant',
-          content: contentParts
-        } as ModelMessage)
-      }
-
-      if (toolResults.length > 0) {
-        // Transform toolResults into the correct ToolContent[]
-        messages.push({
-          role: 'tool',
-          content: toolResults.map((tr) => ({
-            type: 'tool-result' as const,
-            toolCallId: tr.toolCallId,
-            toolName: tr.toolName,
-            output: {
-              type: 'json' as const,
-              value: tr.result
+        case 'tool-result':
+          {
+            const toolCall = pendingToolCalls.get(part.toolCallId)
+            if (toolCall) {
+              onToolCall(
+                toolCall.toolName,
+                toolCall.input as Record<string, unknown>,
+                part.output
+              )
+              pendingToolCalls.delete(part.toolCallId)
             }
-          }))
-        } as ModelMessage)
-        onStatusChange('thinking')
-      } else {
-        continueLoop = false
+          }
+          onStatusChange('thinking')
+          break
+
+        case 'error':
+          throw new Error(String(part.error))
       }
     }
+
+    // Get the final response with all messages
+    const response = await result.response
+    const allMessages = [...messages, ...response.messages]
 
     onStatusChange('idle')
     onComplete()
 
-    return { success: true, messages }
+    return { success: true, messages: allMessages }
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error))
     onError(err)
     onStatusChange('idle')
-    return { success: false, messages, error: err.message }
+    return { success: false, messages: [], error: err.message }
   }
 }
 
